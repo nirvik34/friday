@@ -42,7 +42,8 @@ class HandoffNotificationReceiver : BroadcastReceiver() {
                 }
             }
 
-            context.sendBroadcast(Intent("com.friday.node.ACTION_RECEIVED").apply {
+            com.friday.node.AppEvents.post(Intent(com.friday.node.AppEvents.ACTION_RECEIVED).apply {
+                        setPackage("com.friday.node")
                 putExtra("action_payload", JSONObject().apply {
                     put("type", "CLEAR_HANDOFF")
                     put("action_id", actionId)
@@ -52,7 +53,8 @@ class HandoffNotificationReceiver : BroadcastReceiver() {
         } else if (action == "com.friday.node.DISMISS_HANDOFF_NOTIFICATION") {
             wsManager.sendFeedback(actionId, "dismissed")
 
-            context.sendBroadcast(Intent("com.friday.node.ACTION_RECEIVED").apply {
+            com.friday.node.AppEvents.post(Intent(com.friday.node.AppEvents.ACTION_RECEIVED).apply {
+                        setPackage("com.friday.node")
                 putExtra("action_payload", JSONObject().apply {
                     put("type", "CLEAR_HANDOFF")
                     put("action_id", actionId)

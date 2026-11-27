@@ -172,6 +172,17 @@ class ChromaStore:
         except Exception:
             return 0
 
+    def delete_all(self) -> int:
+        """Drop every stored memory; returns how many were removed."""
+        if self._col is None:
+            return 0
+        n = self._col.count()
+        self._client.delete_collection(self.COLLECTION_NAME)
+        self._col = self._client.get_or_create_collection(
+            name=self.COLLECTION_NAME, metadata={"hnsw:space": "cosine"}
+        )
+        return n
+
     def delete_memory(self, doc_id: str) -> bool:
         if self._col is None:
             return False

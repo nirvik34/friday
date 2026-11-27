@@ -1,39 +1,64 @@
 package com.friday.node.utils
 
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.security.KeyStore
 import java.security.spec.KeySpec
 import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
+/**
+ * AES-256-GCM for the offline event buffer.
+ * New data uses a non-exportable key held in the Android Keystore.
+ * The old hard-coded PBKDF2 key is kept only to read data written before this change.
+ */
 object CryptoUtils {
     private const val ALGORITHM = "AES/GCM/NoPadding"
     private const val TAG_LENGTH_BIT = 128
     private const val IV_LENGTH_BYTE = 12
-    
-    private val salt = byteArrayOf(0x1a, 0x2b, 0x3c, 0x4d, 0x5e, 0x6f, 0x7a, 0x8b.toByte())
-    
-    private val secretKey: SecretKeySpec by lazy {
+    private const val KEYSTORE = "AndroidKeyStore"
+    private const val KEY_ALIAS = "friday_event_buffer_key"
+
+    private val keystoreKey: SecretKey by lazy {
+        val ks = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+        (ks.getKey(KEY_ALIAS, null) as? SecretKey) ?: KeyGenerator
+            .getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
+            .apply {
+                init(
+                    KeyGenParameterSpec.Builder(
+                        KEY_ALIAS,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                    )
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .build()
+                )
+            }
+            .generateKey()
+    }
+
+    // Legacy key: decrypt-only, so events buffered by older builds are not lost.
+    private val legacyKey: SecretKeySpec by lazy {
+        val salt = byteArrayOf(0x1a, 0x2b, 0x3c, 0x4d, 0x5e, 0x6f, 0x7a, 0x8b.toByte())
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
         val spec: KeySpec = PBEKeySpec("friday_secure_passphrase_2026".toCharArray(), salt, 65536, 256)
-        val tmp = factory.generateSecret(spec)
-        SecretKeySpec(tmp.encoded, "AES")
+        SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
     }
 
     fun encrypt(plainText: String): String {
         return try {
             val cipher = Cipher.getInstance(ALGORITHM)
-            cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+            cipher.init(Cipher.ENCRYPT_MODE, keystoreKey) // Keystore generates a random IV
             val iv = cipher.iv
             val encryptedBytes = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
-            
-            val combined = ByteArray(iv.size + encryptedBytes.size)
-            System.arraycopy(iv, 0, combined, 0, iv.size)
-            System.arraycopy(encryptedBytes, 0, combined, iv.size, encryptedBytes.size)
-            
-            "[ENC]" + Base64.encodeToString(combined, Base64.NO_WRAP)
+            "[ENC]" + Base64.encodeToString(iv + encryptedBytes, Base64.NO_WRAP)
         } catch (e: Exception) {
             plainText
         }
@@ -42,23 +67,22 @@ object CryptoUtils {
     fun decrypt(cipherText: String): String {
         if (!cipherText.startsWith("[ENC]")) return cipherText
         return try {
-            val base64Data = cipherText.substring(5)
-            val combined = Base64.decode(base64Data, Base64.NO_WRAP)
-            
-            val iv = ByteArray(IV_LENGTH_BYTE)
-            val encryptedBytes = ByteArray(combined.size - IV_LENGTH_BYTE)
-            
-            System.arraycopy(combined, 0, iv, 0, iv.size)
-            System.arraycopy(combined, iv.size, encryptedBytes, 0, encryptedBytes.size)
-            
-            val cipher = Cipher.getInstance(ALGORITHM)
-            val spec = GCMParameterSpec(TAG_LENGTH_BIT, iv)
-            cipher.init(Cipher.DECRYPT_MODE, secretKey, spec)
-            
-            val decryptedBytes = cipher.doFinal(encryptedBytes)
-            String(decryptedBytes, Charsets.UTF_8)
+            val combined = Base64.decode(cipherText.substring(5), Base64.NO_WRAP)
+            val iv = combined.copyOfRange(0, IV_LENGTH_BYTE)
+            val encryptedBytes = combined.copyOfRange(IV_LENGTH_BYTE, combined.size)
+            try {
+                decryptWith(keystoreKey, iv, encryptedBytes)
+            } catch (e: Exception) {
+                decryptWith(legacyKey, iv, encryptedBytes)
+            }
         } catch (e: Exception) {
             cipherText
         }
+    }
+
+    private fun decryptWith(key: SecretKey, iv: ByteArray, data: ByteArray): String {
+        val cipher = Cipher.getInstance(ALGORITHM)
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_LENGTH_BIT, iv))
+        return String(cipher.doFinal(data), Charsets.UTF_8)
     }
 }

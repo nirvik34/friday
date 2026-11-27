@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.util.Log
+import com.friday.node.BuildConfig
 
 class DiscoveryManager(
     private val context: Context,
@@ -16,9 +17,13 @@ class DiscoveryManager(
     private val SERVICE_TYPE = "_friday-hub._tcp"
     private var isDiscovering = false
 
-    // Replace this string with your active ngrok URL prefix
-    // NOTE: Convert 'https://' into the secure websocket identifier 'wss://'
-    private val REMOTE_FALLBACK_URL = "wss://stubbly-impotent-escargot.ngrok-free.dev/ws/android"
+    // Public relay (ngrok) used off Wi-Fi. Set FRIDAY_NGROK_URL as a Gradle property;
+    // Android apps cannot read the build machine's environment at runtime.
+    private val REMOTE_FALLBACK_URL: String? by lazy {
+        BuildConfig.FRIDAY_NGROK_URL.takeIf { it.isNotBlank() }?.let {
+            it.replace("https://", "wss://").trimEnd('/') + "/ws/android"
+        }
+    }
 
     companion object {
         private var resolvedHubIp: String? = null
@@ -89,10 +94,14 @@ class DiscoveryManager(
     }
 
     fun startSearching() {
+        val remoteUrl = REMOTE_FALLBACK_URL
         if (isUsingCellularOrRemote()) {
-            Log.i(TAG, "Cross-Network routing detected. Routing traffic through public edge relay.")
-            onHubAddressFound(REMOTE_FALLBACK_URL)
-            return
+            if (remoteUrl != null) {
+                Log.i(TAG, "Cross-Network routing detected. Routing traffic through public edge relay.")
+                onHubAddressFound(remoteUrl)
+                return
+            }
+            Log.w(TAG, "Off Wi-Fi but FRIDAY_NGROK_URL is not configured; trying mDNS anyway.")
         }
 
         Log.i(TAG, "Local Wi-Fi detected. Initializing standard mDNS local autodetection.")

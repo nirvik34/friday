@@ -117,9 +117,9 @@ class VoiceAgent:
                 "error": str(e),
             }
         finally:
-            # Clean up the raw upload (keep the WAV for debugging/replay)
-            if raw_path.exists() and raw_path.suffix != ".wav":
-                raw_path.unlink(missing_ok=True)
+            # Voice recordings are sensitive: never leave audio on disk
+            raw_path.unlink(missing_ok=True)
+            (_AUDIO_DIR / f"{file_id}.wav").unlink(missing_ok=True)
 
     async def transcribe_file(self, audio_file_path: str) -> dict:
         """Transcribe from an existing file on disk."""

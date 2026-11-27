@@ -1,0 +1,12 @@
+{
+ "hub_private_pkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgHy49TFtqeYgBAgMEBQYHCAkKCwwNDg8QERITFBUWFxihRANCAASUW6+/5Ju//lwz1JzQg9p1zoBarx8qgs+wEOCWgWNYKkD39pKjJQaeIswP4EwOaDIvRFnkUQbVQyXuI7jGa9GE",
+ "hub_public_der": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAElFuvv+Sbv/5cM9Sc0IPadc6AWq8fKoLPsBDgloFjWCpA9/aSoyUGniLMD+BMDmgyL0RZ5FEG1UMl7iO4xmvRhA==",
+ "phone_private_pkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgKissLS4vMDEyMzQ1Njc4OUBBQkNERUZHSElKS0xNTk+hRANCAAQcqvuIkaUg5qmvg2eV0EIVTpl/OUe/RqO0q7BIgJ5HcE8sU83ms+A2o9E7OX4hIBXF9u0Y6rjWiXjH4+vJFVXC",
+ "phone_public_der": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHKr7iJGlIOapr4NnldBCFU6ZfzlHv0ajtKuwSICeR3BPLFPN5rPgNqPROzl+ISAVxfbtGOq41ol4x+PryRVVwg==",
+ "pin": "482913",
+ "device_id": "dev_vector",
+ "secret_hex": "28ec504aef7350773313bad00273f38cd479d1c7bf88b309e90ed84e4534f63c",
+ "confirm": "3a6a79dcc767cb36a0925b61acad03f6fe2d91adea9ea670b2075c06f005f1fa",
+ "fingerprint": "9ba0a22c5e46ffe1149ed43c47c5daca",
+ "voice_sig": "10e3044a8a1e7afa898a21820630de3477d2a2e92c5b943efa19796fb17320c7"
+}

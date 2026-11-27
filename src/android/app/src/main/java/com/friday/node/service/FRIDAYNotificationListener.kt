@@ -10,6 +10,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import java.util.UUID
+import kotlinx.coroutines.cancel
 
 class FRIDAYNotificationListener : NotificationListenerService() {
 
@@ -17,6 +18,9 @@ class FRIDAYNotificationListener : NotificationListenerService() {
     private var isUserActive = true
     private val missedBuffer = mutableListOf<Map<String, Any>>()
     private var sequenceNumber = 0L
+    private val listenerScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    // Whether the current Do Not Disturb filter was set by FRIDAY (so a crisis may lift it)
+    @Volatile private var fridayFocusOn = false
 
     // Strict regex compiler to drop cleartext passwords, PII tokens, and credit card patterns
     private val piiSanitizerRegex = Regex(
@@ -36,6 +40,20 @@ class FRIDAYNotificationListener : NotificationListenerService() {
                 }
                 Intent.ACTION_SCREEN_OFF -> {
                     isUserActive = false
+                }
+                com.friday.node.AppEvents.FOCUS_MODE -> {
+                    // Listeners may set the system interruption filter without DND policy access
+                    val enabled = intent.getBooleanExtra("enabled", true)
+                    if (!enabled && intent.getBooleanExtra("only_if_friday", false) && !fridayFocusOn) return
+                    try {
+                        requestInterruptionFilter(
+                            if (enabled) INTERRUPTION_FILTER_PRIORITY else INTERRUPTION_FILTER_ALL
+                        )
+                        fridayFocusOn = enabled
+                        Log.i(TAG, "Focus mode ${if (enabled) "on" else "off"}")
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Could not change interruption filter: ${e.message}")
+                    }
                 }
             }
         }
@@ -57,10 +75,15 @@ class FRIDAYNotificationListener : NotificationListenerService() {
         } else {
             registerReceiver(screenStateReceiver, filter)
         }
+        // FRIDAY's own focus-mode command arrives in-process, not as a broadcast
+        com.friday.node.AppEvents.subscribe(listenerScope, setOf(com.friday.node.AppEvents.FOCUS_MODE)) {
+            screenStateReceiver.onReceive(this, it)
+        }
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        listenerScope.cancel()
         try {
             unregisterReceiver(screenStateReceiver)
         } catch (e: Exception) {
@@ -117,13 +140,13 @@ class FRIDAYNotificationListener : NotificationListenerService() {
         )
 
         // Send local broadcast for UI updates
-        val localIntent = android.content.Intent("com.friday.node.NOTIFICATION_INTERCEPTED").apply {
+        val localIntent = android.content.Intent(com.friday.node.AppEvents.NOTIFICATION_INTERCEPTED).apply {
             putExtra("package_name", packageName)
             putExtra("title", finalTitle)
             putExtra("content", finalText)
             putExtra("timestamp", System.currentTimeMillis())
         }
-        sendBroadcast(localIntent)
+        com.friday.node.AppEvents.post(localIntent)
 
         if (!isUserActive) {
             synchronized(missedBuffer) {

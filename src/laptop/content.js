@@ -17,6 +17,28 @@ let backendData = null;
 let fetchError = null;
 let refreshInterval = null;
 
+// Page titles, URLs and messages originate from arbitrary web pages the phone visited.
+// Escape everything remote before it touches innerHTML, and only open http(s) links.
+function esc(value) {
+    return String(value ?? "").replace(/[&<>"'`]/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;"
+    }[c]));
+}
+
+function safeUrl(url) {
+    try {
+        const u = new URL(url);
+        return (u.protocol === "http:" || u.protocol === "https:") ? u.href : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function youtubeUrl(videoId, seconds) {
+    const t = Math.max(0, Math.floor(Number(seconds) || 0));
+    return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId || "")}&t=${t}s`;
+}
+
 function getIconSvg(name, size = 20) {
     const paths = {
         close: '<path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>',
@@ -282,7 +304,7 @@ function renderErrorPane(message) {
             <div style="font-size: 48px; margin-bottom: 16px; color: var(--color-error); display: flex; justify-content: center; align-items: center;">
                 ${getIconSvg("pending", 48)}
             </div>
-            <div class="friday-card-title" style="color: var(--color-error); font-size: 20px; font-weight: 900; word-break: break-all;">${message}</div>
+            <div class="friday-card-title" style="color: var(--color-error); font-size: 20px; font-weight: 900; word-break: break-all;">${esc(message)}</div>
             <p class="friday-card-body" style="margin-bottom: 0; opacity: 0.8; text-align: center;">
                 The telemetry hub could not be reached. Ambient sync streams are offline.
             </p>
@@ -319,7 +341,7 @@ function renderSensePane() {
                     ${t.checklist.map(item => `
                         <div class="friday-check-item ${item.completed ? 'checked' : ''}">
                             ${getIconSvg(item.completed ? "check_circle" : "pending", 16)}
-                            <span>${item.name}</span>
+                            <span>${esc(item.name)}</span>
                         </div>
                     `).join('')}
                 </div>
@@ -330,12 +352,12 @@ function renderSensePane() {
             <div class="friday-card-block bg-lilac">
                 <span class="friday-card-eyebrow">Active Task Pipeline</span>
                 <div class="friday-card-title" style="font-size: 18px; display: flex; align-items: center; justify-content: space-between;">
-                    <span>${t.title || ''}</span>
+                    <span>${esc(t.title)}</span>
                     ${getIconSvg("alt_route", 20)}
                 </div>
                 <div style="display: flex; justify-content: space-between; margin: 12px 0 6px 0; font-family: var(--font-mono); font-size: 10px;">
-                    <span style="color: rgba(0,0,0,0.6);">${t.completionPct || 0}% Complete</span>
-                    <span style="font-weight: 700;">${t.timeLeft || ''}</span>
+                    <span style="color: rgba(0,0,0,0.6);">${Number(t.completionPct) || 0}% Complete</span>
+                    <span style="font-weight: 700;">${esc(t.timeLeft)}</span>
                 </div>
                 <div class="friday-segments-track">
                     ${segmentsHTML}
@@ -350,10 +372,10 @@ function renderSensePane() {
             <span class="friday-card-eyebrow">Emotional State</span>
             <div class="friday-metric-row">
                 <div class="friday-metric-value-container">
-                    <span class="friday-metric-value" id="current-stress-val">${stressScore}</span>
+                    <span class="friday-metric-value" id="current-stress-val">${esc(stressScore)}</span>
                     <span class="friday-metric-scale">/100</span>
                 </div>
-                <div class="friday-state-badge">${stressState}</div>
+                <div class="friday-state-badge">${esc(stressState)}</div>
             </div>
             
             <div class="friday-graph-container">
@@ -363,7 +385,7 @@ function renderSensePane() {
                     <div class="friday-graph-bar" style="height: 60%"></div>
                     <div class="friday-graph-bar" style="height: 55%"></div>
                     <div class="friday-graph-bar" style="height: 80%"></div>
-                    <div class="friday-graph-bar active" style="height: ${stressScore}%"></div>
+                    <div class="friday-graph-bar active" style="height: ${Number(stressScore) || 0}%"></div>
                     <div class="friday-graph-bar" style="height: 70%"></div>
                 </div>
             </div>
@@ -382,9 +404,9 @@ function renderSensePane() {
             <span class="friday-graph-label" style="display: block; margin-bottom: 6px;">Focus Efficiency</span>
             <div class="friday-progress-container">
                 <div class="friday-progress-track">
-                    <div class="friday-progress-fill" style="width: ${focusEfficiency}%"></div>
+                    <div class="friday-progress-fill" style="width: ${Number(focusEfficiency) || 0}%"></div>
                 </div>
-                <span class="friday-progress-pct">${focusEfficiency}%</span>
+                <span class="friday-progress-pct">${Number(focusEfficiency) || 0}%</span>
             </div>
         </div>
 
@@ -423,16 +445,17 @@ function renderContinuityPane() {
         activeReadingHTML = `
             <div class="friday-card-block bg-cream">
                 <span class="friday-card-eyebrow">Active Reading</span>
-                <div class="friday-card-title">${r.title || ''}</div>
+                <div class="friday-card-title">${esc(r.title)}</div>
                 <p class="friday-card-body">
-                    ${r.timeLabel || ''}
+                    ${esc(r.timeLabel)}
                 </p>
+                ${typeof r.completionPct === "number" ? `
                 <div class="friday-progress-container" style="margin-bottom: 20px;">
                     <div class="friday-progress-track">
-                        <div class="friday-progress-fill" style="width: ${r.completionPct || 0}%"></div>
+                        <div class="friday-progress-fill" style="width: ${r.completionPct}%"></div>
                     </div>
-                    <span class="friday-progress-pct" style="font-size: 13px;">${r.completionPct || 0}%</span>
-                </div>
+                    <span class="friday-progress-pct" style="font-size: 13px;">${r.completionPct}%</span>
+                </div>` : ""}
                 <button class="friday-pill-btn primary" id="btn-continue-hub">
                     <span>Continue in Hub</span>
                     ${getIconSvg("arrow_forward", 16)}
@@ -456,8 +479,8 @@ function renderContinuityPane() {
                             <div class="friday-bookmark-left">
                                 ${getIconSvg(item.type || "drafts", 20)}
                                 <div class="friday-bookmark-details">
-                                    <span class="friday-bookmark-name">${item.name || ''}</span>
-                                    <span class="friday-bookmark-status">${item.status || ''}</span>
+                                    <span class="friday-bookmark-name">${esc(item.name)}</span>
+                                    <span class="friday-bookmark-status">${esc(item.status)}</span>
                                 </div>
                             </div>
                             <button class="friday-bookmark-btn" id="resume-bookmark-${idx}">RESUME</button>
@@ -477,12 +500,12 @@ function renderContinuityPane() {
                 <div class="friday-apps-grid">
                     ${apps.map(app => `
                         <div class="friday-app-card">
-                            <div class="friday-app-icon-container" style="color: ${app.color || '#000000'};">
+                            <div class="friday-app-icon-container" style="color: ${/^#[0-9a-fA-F]{3,8}$/.test(app.color) ? app.color : '#000000'};">
                                 ${getIconSvg(app.icon || "category", 24)}
                             </div>
                             <div>
-                                <span class="friday-app-name">${app.name || ''}</span>
-                                <span class="friday-app-time" style="display: block; margin-top: 2px;">${app.time || ''}</span>
+                                <span class="friday-app-name">${esc(app.name)}</span>
+                                <span class="friday-app-time" style="display: block; margin-top: 2px;">${esc(app.time)}</span>
                             </div>
                         </div>
                     `).join('')}
@@ -502,11 +525,11 @@ function renderContinuityPane() {
                 </div>
                 <div class="friday-tabs-list">
                     ${tabs.map((tab, idx) => `
-                        <a class="friday-tab-card" href="${tab.link || '#'}" target="_blank" style="${idx === 0 ? 'border: 1.5px solid rgba(98,0,238,0.25); background: rgba(98,0,238,0.04);' : ''}">
+                        <a class="friday-tab-card" href="${esc(safeUrl(tab.link) || '#')}" target="_blank" style="${idx === 0 ? 'border: 1.5px solid rgba(98,0,238,0.25); background: rgba(98,0,238,0.04);' : ''}">
                             ${getIconSvg("language", 18)}
                             <div class="friday-tab-card-content">
-                                <span class="friday-tab-title">${tab.title || ''}</span>
-                                <span class="friday-tab-url">${tab.url || ''}</span>
+                                <span class="friday-tab-title">${esc(tab.title)}</span>
+                                <span class="friday-tab-url">${esc(tab.url)}</span>
                             </div>
                             <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0;">
                                 ${idx === 0 ? `<span style="font-size: 8px; font-family: var(--font-mono); font-weight: 700; padding: 2px 6px; border-radius: 99px; background: rgba(98,0,238,0.15); color: #6200EE; letter-spacing: 0.5px; white-space: nowrap;">LEFT OPEN</span>` : ''}
@@ -549,7 +572,7 @@ function setupContinuityHooks() {
     if (resumeYoutubeBtn && backendData.mediaHandoff) {
         resumeYoutubeBtn.onclick = () => {
             const data = backendData.mediaHandoff;
-            window.open(`https://www.youtube.com/watch?v=${data.video_id}&t=${data.playback_timestamp_seconds}s`, "_blank");
+            window.open(youtubeUrl(data.video_id, data.playback_timestamp_seconds), "_blank");
             sendFeedback("MEDIA_HANDOFF_EXECUTED", { video_id: data.video_id });
         };
     }
@@ -557,11 +580,10 @@ function setupContinuityHooks() {
     const continueHubBtn = shadowRoot.getElementById("btn-continue-hub");
     if (continueHubBtn) {
         continueHubBtn.onclick = () => {
-            const url = (backendData.activeReading && backendData.activeReading.url) || "https://github.com/friday-ecosystem";
+            const url = safeUrl(backendData.activeReading && backendData.activeReading.url);
+            if (!url) return;
             window.open(url, "_blank");
-            if (backendData.activeReading && backendData.activeReading.url) {
-                sendFeedback("PAGE_HANDOFF_EXECUTED", { url: url });
-            }
+            sendFeedback("PAGE_HANDOFF_EXECUTED", { url: url });
         };
     }
 
@@ -570,8 +592,8 @@ function setupContinuityHooks() {
             const btn = shadowRoot.getElementById(`resume-bookmark-${idx}`);
             if (btn) {
                 btn.onclick = () => {
-                    if (item.link) {
-                        window.open(item.link, "_blank");
+                    if (safeUrl(item.link)) {
+                        window.open(safeUrl(item.link), "_blank");
                         if (item.type === "play_circle" || item.link.includes("youtube.com")) {
                             let vid = "";
                             try {
@@ -656,7 +678,7 @@ function renderPairingGateway(pin) {
                 <p class="friday-modal-desc">
                     Enter this verification key on your primary device to authenticate the telemetry context stream.
                 </p>
-                <div class="friday-modal-pin">${pin.split("").join(" ")}</div>
+                <div class="friday-modal-pin">${esc(String(pin).split("").join(" "))}</div>
             </div>
             <div class="friday-modal-footer">
                 ${getIconSvg("lock", 16)}
@@ -749,7 +771,7 @@ function executeMediaHandoff(mediaData) {
         shadowRoot.appendChild(toast);
 
         shadowRoot.getElementById("resume-video").onclick = () => {
-            window.open(`https://www.youtube.com/watch?v=${mediaData.video_id}&t=${mediaData.playback_timestamp_seconds}s`, "_blank");
+            window.open(youtubeUrl(mediaData.video_id, mediaData.playback_timestamp_seconds), "_blank");
             sendFeedback("MEDIA_HANDOFF_EXECUTED", { video_id: mediaData.video_id });
             toast.style.transform = "translateX(120%)";
             toast.style.opacity = "0";
@@ -794,7 +816,7 @@ function executePageHandoff(pageData) {
             Resume Reading Page
         </div>
         <div class="friday-toast-body">
-            Resume reading the document you left open on your mobile device: "${pageData.title || 'Active Webpage'}"?
+            Resume reading the document you left open on your mobile device: "${esc(pageData.title || 'Active Webpage')}"?
         </div>
         <div class="friday-toast-actions">
             <button id="dismiss-page" class="friday-toast-btn secondary">Dismiss</button>
@@ -805,7 +827,8 @@ function executePageHandoff(pageData) {
     shadowRoot.appendChild(toast);
 
     shadowRoot.getElementById("resume-page").onclick = () => {
-        window.open(pageData.url, "_blank");
+        const pageUrl = safeUrl(pageData.url);
+        if (pageUrl) window.open(pageUrl, "_blank");
         sendFeedback("PAGE_HANDOFF_EXECUTED", { url: pageData.url });
         toast.style.transform = "translateX(120%)";
         toast.style.opacity = "0";
@@ -841,7 +864,7 @@ function toggleFocusShield(stressScore) {
         shieldBanner.id = "friday-focus-shield-banner";
         shieldBanner.innerHTML = `
             <span class="dot"></span>
-            <span class="text">Focus Preservation Active (User Stress Index: ${stressScore}%) — Non-essential notifications muted.</span>
+            <span class="text">Focus Preservation Active (User Stress Index: ${Number(stressScore) || 0}%) — Non-essential notifications muted.</span>
         `;
 
         shadowRoot.appendChild(shieldBanner);
@@ -895,10 +918,10 @@ function showContinuityToast(message) {
     toast.innerHTML = `
         <div class="friday-toast-header">
             ${getIconSvg(iconName, 20)}
-            ${title}
+            ${esc(title)}
         </div>
         <div class="friday-toast-body">
-            ${bodyText}
+            ${esc(bodyText)}
         </div>
         <div class="friday-toast-actions">
             <button id="dismiss-continuity" class="friday-toast-btn secondary">Dismiss</button>
@@ -916,8 +939,8 @@ function showContinuityToast(message) {
                 user_reaction: "helpful"
             }
         });
-        if (message.url) {
-            window.open(message.url, "_blank");
+        if (safeUrl(message.url)) {
+            window.open(safeUrl(message.url), "_blank");
         }
         toast.style.transform = "translateX(120%)";
         toast.style.opacity = "0";

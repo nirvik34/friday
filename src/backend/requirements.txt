@@ -1,13 +1,12 @@
+# Hub runtime. No ML models run here: decisions and text generation are on the phone.
 fastapi==0.111.0
 uvicorn[standard]==0.29.0
 websockets==12.0
-httpx==0.27.0
-chromadb==0.5.0
-sentence-transformers==3.0.1
-torch==2.3.0
+chromadb==0.5.0        # semantic memory (bundles its own small embedding model)
 python-dotenv==1.0.1
 pydantic==2.7.1
 numpy==1.26.4
-zeroconf
-huggingface-hub
-cryptography==42.0.5
+zeroconf               # mDNS so the phone finds the hub
+cryptography==42.0.5   # snapshot encryption, pairing keys
+jsonschema==4.23.0     # ContextObject contract (../schema)
+qrcode==8.0           # pairing QR on the hub console

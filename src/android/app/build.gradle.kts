@@ -19,10 +19,18 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Optional public relay (ngrok) for off-Wi-Fi use. No secrets are built into the APK:
+        // each phone gets its own key by pairing with the hub (http://<hub>:8000/pair).
+        val ngrokUrl = providers.gradleProperty("FRIDAY_NGROK_URL").getOrElse("")
+        buildConfigField("String", "FRIDAY_NGROK_URL", "\"$ngrokUrl\"")
     }
 
     buildTypes {
         release {
+            // Debug builds run Compose much slower; sign release with the debug key so it can be
+            // sideloaded for demos. shortcut: replace with a real keystore before publishing.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -36,6 +44,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -52,6 +61,8 @@ dependencies {
     implementation(libs.androidx.compose.icons.extended)
     implementation(libs.androidx.health.connect)
     testImplementation(libs.junit)
+    // Real org.json for JVM unit tests (the Android one is a stub off-device)
+    testImplementation("org.json:json:20240303")
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -60,6 +71,9 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
-    // ONNX Runtime Mobile for local Phi-3 Mini INT4 fallback inference
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.18.0")
+    // On-device LLM (Gemma 3 1B int4) — all text generation runs on the phone
+    implementation("com.google.mediapipe:tasks-genai:0.10.35")
+
+    // Pairing QR scan via Google's code scanner: no camera permission, the scanner UI is Google's
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 }

@@ -9,7 +9,7 @@ import android.os.BatteryManager
 import android.provider.Settings
 import android.util.Log
 import com.friday.node.utils.BatteryOptimizer
-import com.friday.node.utils.LocalFallbackEngine
+import com.friday.node.rules.LocalRules
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -40,6 +40,7 @@ class ContextObjectBuilder(private val context: Context) {
         private set
     @Volatile var notificationCount: Int = 0
         private set
+    private val notificationApps = linkedSetOf<String>()
     @Volatile var totalTypingDelayMs: Long = 0
         private set
     @Volatile var typingEventCount: Int = 0
@@ -72,8 +73,24 @@ class ContextObjectBuilder(private val context: Context) {
     }
 
     @Synchronized
-    fun recordNotification() {
+    fun recordNotification(packageName: String?) {
         notificationCount++
+        packageName?.let { notificationApps += appName(it) }
+    }
+
+    /** Package → the app names the rules know ("com.google.android.gm" → "gmail"). */
+    private fun appName(pkg: String): String = APP_ALIASES[pkg]
+        ?: pkg.split('.').lastOrNull { it.lowercase() !in setOf("android", "app", "mobile", "lite") }?.lowercase()
+        ?: pkg
+
+    private fun typingCadenceCharsPerMin(): Double? {
+        if (typingEventCount == 0) return null
+        val avgDelayMs = totalTypingDelayMs.toDouble() / typingEventCount
+        return if (avgDelayMs > 0) 60_000.0 / avgDelayMs else null
+    }
+
+    private fun stressLabel(score: Double) = when { // config.StressLevel
+        score < 40 -> "low"; score < 65 -> "medium"; score < 85 -> "high"; else -> "crisis"
     }
 
     @Synchronized
@@ -165,69 +182,44 @@ class ContextObjectBuilder(private val context: Context) {
         val currentSwitches = getAppSwitches()
         val currentFocusedApp = getFocusedApp()
 
-        // Calculate derived metrics
-        val typoRate = if (typingEventCount > 0) {
-            val avgDelay = totalTypingDelayMs / typingEventCount
-            // Heuristic: very fast (<120ms) or very slow (>600ms) typing indicates stress
-            when {
-                avgDelay < 120 -> 0.08f
-                avgDelay > 600 -> 0.06f
-                else -> 0.02f
-            }
-        } else 0.0f
-
         val screenOnTimeSeconds = ((now - sessionStartTimeMs) / 1000).toInt()
-
-        // Compute local stress score using existing engine
-        val offlineResult = LocalFallbackEngine.evaluateOfflineContext(
-            appSwitchesCount = currentSwitches,
-            averageTypingCadenceMs = if (typingEventCount > 0) totalTypingDelayMs / typingEventCount else 0L,
-            notificationsPerMin = notificationCount
-        )
-
-        // Get battery level
         val batteryLevel = getBatteryLevel()
 
-        // Emotion label from stress score
-        val emotionLabel = when {
-            offlineResult.stressScore >= 75 -> "stressed"
-            offlineResult.stressScore >= 50 -> "focused"
-            offlineResult.stressScore >= 30 -> "calm"
-            else -> "relaxed"
-        }
-
         val contextObject = JSONObject().apply {
-            // metadata
             put("metadata", JSONObject().apply {
                 put("timestamp", isoTimestamp)
                 put("device_id", deviceId)
                 put("session_id", sessionId)
                 put("message_id", "msg_${now}_${UUID.randomUUID().toString().take(6)}")
+                put("schema_version", 2)
             })
 
-            // user_state
-            put("user_state", JSONObject().apply {
-                put("stress_score", offlineResult.stressScore)
-                put("emotion_label", emotionLabel)
-            })
-
-            // sensor_data
+            // Only signals the phone really measures (src/schema/context_object.schema.json)
             put("sensor_data", JSONObject().apply {
                 put("battery_level", batteryLevel)
+                put("is_charging", isCharging())
                 put("location", lastLocation)
                 put("app_switches", currentSwitches)
                 put("notification_count", notificationCount)
-                put("typo_rate", typoRate.toDouble())
+                put("notification_apps", org.json.JSONArray(notificationApps.toList()))
+                typingCadenceCharsPerMin()?.let { put("typing_cadence", it) }
                 put("screen_on_time", screenOnTimeSeconds)
                 put("focused_app", currentFocusedApp)
                 activeMedia?.let { put("active_media", it) }
                 activePage?.let { put("active_page", it) }
             })
+
+            // The ONE stress score, from the sensor values above (same formula as the hub)
+            val stress = LocalRules.stressScore(getJSONObject("sensor_data"))
+            latestStressScore = stress.toInt()
+            put("user_state", JSONObject().apply {
+                put("stress_score", stress)
+                put("emotion_label", stressLabel(stress))
+            })
         }
 
-        Log.d(TAG, "Built ContextObject: stress=${offlineResult.stressScore}, " +
-                "app_switches=$currentSwitches, notifs=$notificationCount, " +
-                "battery=$batteryLevel, typo_rate=$typoRate")
+        Log.d(TAG, "Built ContextObject: stress=$latestStressScore, app_switches=$currentSwitches, " +
+                "notifs=$notificationCount, battery=$batteryLevel")
 
         return contextObject
     }
@@ -241,6 +233,7 @@ class ContextObjectBuilder(private val context: Context) {
         // Reset accumulators for next interval
         appSwitchCount = 0
         notificationCount = 0
+        notificationApps.clear()
         totalTypingDelayMs = 0
         typingEventCount = 0
         return ctx
@@ -249,6 +242,12 @@ class ContextObjectBuilder(private val context: Context) {
     // ────────────────────────────────────────────────────────────────
     // Helpers
     // ────────────────────────────────────────────────────────────────
+
+    private fun isCharging(): Boolean = try {
+        val status = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            ?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+    } catch (e: Exception) { false }
 
     private fun getBatteryLevel(): Int {
         return try {
@@ -266,6 +265,15 @@ class ContextObjectBuilder(private val context: Context) {
     }
 
     companion object {
+        /** Latest stress score, shown by the notification and the app (one score everywhere). */
+        @Volatile var latestStressScore: Int = 0
+        private val APP_ALIASES = mapOf(
+            "com.google.android.gm" to "gmail", "com.google.android.apps.messaging" to "messages",
+            "com.samsung.android.messaging" to "messages", "com.google.android.dialer" to "phone",
+            "com.samsung.android.dialer" to "phone", "com.google.android.calendar" to "calendar",
+            "com.microsoft.teams" to "teams", "com.microsoft.office.outlook" to "outlook",
+            "com.twitter.android" to "twitter", "in.amazon.mShop.android.shopping" to "amazon"
+        )
         @Volatile var activeMedia: JSONObject? = null
         @Volatile var activePage: JSONObject? = null
     }

@@ -1,0 +1,10 @@
+# Light subset of runtime deps + test tools: enough to run tests/ without torch or chromadb
+fastapi==0.111.0
+pydantic==2.7.1
+python-dotenv==1.0.1
+cryptography==42.0.5
+zeroconf
+httpx==0.27.0
+pytest
+jsonschema==4.23.0
+qrcode==8.0

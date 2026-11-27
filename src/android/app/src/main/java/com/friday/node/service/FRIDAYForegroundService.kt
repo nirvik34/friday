@@ -48,19 +48,19 @@ class FRIDAYForegroundService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val builder = contextBuilder ?: return
             when (intent?.action) {
-                "com.friday.node.APP_SWITCH_DETECTED" -> {
+                com.friday.node.AppEvents.APP_SWITCH_DETECTED -> {
                     val pkg = intent.getStringExtra("package_name") ?: "unknown"
                     builder.recordAppSwitch(pkg)
                     updateNotificationLayout()
                 }
-                "com.friday.node.TYPING_CADENCE_DETECTED" -> {
+                com.friday.node.AppEvents.TYPING_CADENCE_DETECTED -> {
                     val delay = intent.getLongExtra("average_delay_ms", 0L)
                     builder.recordTypingCadence(delay)
                     updateNotificationLayout()
                 }
-                "com.friday.node.NOTIFICATION_INTERCEPTED" -> {
-                    builder.recordNotification()
+                com.friday.node.AppEvents.NOTIFICATION_INTERCEPTED -> {
                     val pkg = intent.getStringExtra("package_name")
+                    builder.recordNotification(pkg)
                     val title = intent.getStringExtra("title")
                     val content = intent.getStringExtra("content")
                     if (pkg != null && title != null && content != null) {
@@ -70,14 +70,14 @@ class FRIDAYForegroundService : Service() {
                     }
                     updateNotificationLayout()
                 }
-                "com.friday.node.CONNECTION_STATE_CHANGED" -> {
+                com.friday.node.AppEvents.CONNECTION_STATE_CHANGED -> {
                     val isConnected = intent.getBooleanExtra("is_connected", false)
                     if (!isConnected) {
                         Log.i(TAG, "Connection lost/disconnected. Restarting network discovery...")
                         discoveryManager.startSearching()
                     }
                 }
-                "com.friday.node.TRIGGER_CONTEXT_PUSH" -> {
+                com.friday.node.AppEvents.TRIGGER_CONTEXT_PUSH -> {
                     triggerImmediatePush()
                 }
             }
@@ -91,7 +91,7 @@ class FRIDAYForegroundService : Service() {
 
     private val digestReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == "com.friday.node.INACTIVITY_DIGEST_RECEIVED") {
+            if (intent?.action == com.friday.node.AppEvents.INACTIVITY_DIGEST_RECEIVED) {
                 val summaryResult = intent.getStringExtra("summary") ?: ""
                 triggerSystemDigestAlert(summaryResult)
             }
@@ -116,30 +116,18 @@ class FRIDAYForegroundService : Service() {
             WebSocketManager.getInstance().connect(wsUrl)
         }
 
-        // Register receiver to listen for sensor events from Accessibility and Notification services
-        val filter = IntentFilter().apply {
-            addAction("com.friday.node.APP_SWITCH_DETECTED")
-            addAction("com.friday.node.TYPING_CADENCE_DETECTED")
-            addAction("com.friday.node.NOTIFICATION_INTERCEPTED")
-            addAction("com.friday.node.CONNECTION_STATE_CHANGED")
-            addAction("com.friday.node.TRIGGER_CONTEXT_PUSH")
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(sensorFeedReceiver, filter, Context.RECEIVER_EXPORTED)
-        } else {
-            registerReceiver(sensorFeedReceiver, filter)
+        // Sensor events from the accessibility/notification services: in-process only (was an
+        // exported receiver any installed app could feed fake events into)
+        com.friday.node.AppEvents.subscribe(serviceScope, setOf(
+            com.friday.node.AppEvents.APP_SWITCH_DETECTED, com.friday.node.AppEvents.TYPING_CADENCE_DETECTED,
+            com.friday.node.AppEvents.NOTIFICATION_INTERCEPTED, com.friday.node.AppEvents.CONNECTION_STATE_CHANGED,
+            com.friday.node.AppEvents.TRIGGER_CONTEXT_PUSH
+        )) { sensorFeedReceiver.onReceive(this, it) }
+        com.friday.node.AppEvents.subscribe(serviceScope, setOf(com.friday.node.AppEvents.INACTIVITY_DIGEST_RECEIVED)) {
+            digestReceiver.onReceive(this, it)
         }
 
-        // Register receiver for inactivity digest responses from backend
-        val digestFilter = IntentFilter("com.friday.node.INACTIVITY_DIGEST_RECEIVED")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(digestReceiver, digestFilter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(digestReceiver, digestFilter)
-        }
-
-        // Initialize Local Fallback Intelligence engine (ONNX Phi-3 Mini INT4)
-        // Runs asynchronously on IO thread — does not block service startup
+        // Load the on-device LLM (Gemma 3 1B via MediaPipe) off the main thread
         serviceScope.launch {
             LocalFallbackEngine.initializeEngine(this@FRIDAYForegroundService)
         }
@@ -204,27 +192,17 @@ class FRIDAYForegroundService : Service() {
     private fun transmitLiveTelemetryFrame(pkg: String, title: String, content: String, ts: Double) {
         val payload = JSONObject().apply {
             put("type", "LIVE_TRACKER_SIGNAL")
+            // App id only: notification text stays on the phone (the hub never used it)
             put("package_id", pkg)
-            put("title", title)
-            put("content", content)
             put("timestamp", ts)
         }
         WebSocketManager.getInstance().sendEvent(payload.toString())
     }
 
     private fun requestAIInactivitySummary(rawMissedText: String) {
-        val payload = JSONObject().apply {
-            put("type", "BATCH_SUMMARY_REQUEST")
-            put("raw_payload", rawMissedText)
-        }
-        val dataString = payload.toString()
-
-        val isConnected = WebSocketManager.getInstance().isConnected()
-        if (isConnected) {
-            WebSocketManager.getInstance().sendEvent(dataString)
-        } else {
-            // Local fallback rule logic handles execution context on local machine boundaries
-            triggerSystemDigestAlert("Offline Summary Engine: You missed updates while away.")
+        // Summarised on the phone: notification text never leaves the device
+        serviceScope.launch {
+            triggerSystemDigestAlert(LocalFallbackEngine.summarizeNotifications(rawMissedText))
         }
     }
 
@@ -245,6 +223,8 @@ class FRIDAYForegroundService : Service() {
             .setSmallIcon(android.R.drawable.ic_lock_idle_low_battery)
             .setStyle(NotificationCompat.BigTextStyle().bigText(summaryText))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            // Summarises other apps' messages: hide it on the lock screen
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .build()
         manager.notify(DIGEST_NOTIFICATION_ID, alert)
@@ -258,7 +238,8 @@ class FRIDAYForegroundService : Service() {
         } else 0L
         val notifications = builder?.notificationCount ?: 0
 
-        val result = LocalFallbackEngine.evaluateOfflineContext(appSwitches, typingDelay, notifications)
+        builder?.buildContextObject() // refreshes ContextObjectBuilder.latestStressScore from live counters
+        val result = LocalFallbackEngine.describeStress(com.friday.node.data.remote.ContextObjectBuilder.latestStressScore)
         val stressScore = result.stressScore
         val statusString = when (result.cognitiveLoadStatus) {
             "CRITICAL_OVERLOAD" -> "Overload"
@@ -335,8 +316,8 @@ class FRIDAYForegroundService : Service() {
             val displayHistory = ArrayList<Int>()
             val padCount = 9 - stressHistory.size
             for (i in 0 until padCount) {
-                // Pad early history with a gentle ramp
-                displayHistory.add(20 + i * 5)
+                // No reading yet: show an empty bar rather than invented history
+                displayHistory.add(0)
             }
             displayHistory.addAll(stressHistory)
 
@@ -381,6 +362,14 @@ class FRIDAYForegroundService : Service() {
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            // Contains other apps' notification text: hide it on the lock screen
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.ic_menu_info_details)
+                    .setContentTitle("FRIDAY is running")
+                    .build()
+            )
             .build()
     }
 
@@ -444,17 +433,7 @@ class FRIDAYForegroundService : Service() {
 
     override fun onDestroy() {
         contextPushJob?.cancel()
-        serviceScope.cancel()
-        try {
-            unregisterReceiver(sensorFeedReceiver)
-        } catch (e: Exception) {
-            Log.w(TAG, "Sensor receiver already unregistered: ${e.message}")
-        }
-        try {
-            unregisterReceiver(digestReceiver)
-        } catch (e: Exception) {
-            Log.w(TAG, "Digest receiver already unregistered: ${e.message}")
-        }
+        serviceScope.cancel() // also ends the AppEvents subscriptions
         discoveryManager.stopSearching()
         WebSocketManager.getInstance().disconnect()
         LocalFallbackEngine.releaseEngine()

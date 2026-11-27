@@ -64,8 +64,15 @@ object BatteryOptimizer {
                 toggleSystemSenses(context, enableAccessibility = true)
             }
             RuntimeMode.AWARE -> {
-                // Safe baseline operational state
+                // Throttle telemetry and reduce sampling frequency
                 toggleSystemSenses(context, enableAccessibility = true)
+                // Broadcast throttled mode for other components
+                val intent = Intent(com.friday.node.AppEvents.BATTERY_MODE_CHANGED).apply {
+                    putExtra("enable_accessibility", true)
+                    putExtra("current_mode", RuntimeMode.AWARE.name)
+                    putExtra("throttled", true)
+                }
+                com.friday.node.AppEvents.post(intent)
             }
             RuntimeMode.GHOST -> {
                 // Low power protection mode: Kill high-drain components to survive background execution
@@ -76,10 +83,10 @@ object BatteryOptimizer {
 
     private fun toggleSystemSenses(context: Context, enableAccessibility: Boolean) {
         // Broadcast state changes internally so that listeners can automatically adjust sampling frequencies
-        val intent = Intent("com.friday.node.BATTERY_MODE_CHANGED").apply {
+        val intent = Intent(com.friday.node.AppEvents.BATTERY_MODE_CHANGED).apply {
             putExtra("enable_accessibility", enableAccessibility)
             putExtra("current_mode", currentMode.name)
         }
-        context.sendBroadcast(intent)
+        com.friday.node.AppEvents.post(intent)
     }
 }

@@ -1,0 +1,51 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "friday/context_object/v2",
+  "title": "FRIDAY ContextObject v2 (phone → hub snapshot)",
+  "description": "The contract between the phone and the hub. The hub rejects anything else, so a renamed or dropped field fails loudly instead of silently disabling a rule. Tests check that the phone only sends, and the rules only read, fields listed here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["metadata", "user_state", "sensor_data"],
+  "properties": {
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timestamp", "device_id", "session_id", "message_id"],
+      "properties": {
+        "timestamp": {"type": "string"},
+        "device_id": {"type": "string", "minLength": 1},
+        "session_id": {"type": "string", "minLength": 1},
+        "message_id": {"type": "string", "minLength": 1},
+        "schema_version": {"const": 2}
+      }
+    },
+    "user_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stress_score"],
+      "properties": {
+        "stress_score": {"type": "number", "minimum": 0, "maximum": 100, "description": "LocalRules.stressScore / agents.emotion.stress_score"},
+        "emotion_label": {"type": "string"}
+      }
+    },
+    "sensor_data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["battery_level", "app_switches", "notification_count", "screen_on_time"],
+      "properties": {
+        "battery_level": {"type": "number", "minimum": 0, "maximum": 100},
+        "is_charging": {"type": "boolean"},
+        "location": {"type": "string"},
+        "app_switches": {"type": "integer", "minimum": 0},
+        "notification_count": {"type": "number", "minimum": 0},
+        "notification_apps": {"type": "array", "items": {"type": "string"}},
+        "typing_cadence": {"type": "number", "minimum": 0, "description": "characters per minute; omitted when no typing was observed"},
+        "screen_on_time": {"type": "number", "minimum": 0, "description": "seconds"},
+        "focused_app": {"type": "string"},
+        "active_page": {"type": ["object", "null"]},
+        "active_media": {"type": ["object", "null"]}
+      }
+    },
+    "is_offline_replay": {"type": "boolean"}
+  }
+}

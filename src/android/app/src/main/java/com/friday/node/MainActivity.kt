@@ -9,6 +9,8 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.Log
@@ -70,6 +72,7 @@ import com.friday.node.data.remote.WebSocketManager
 import com.friday.node.data.remote.VoiceAssistantManager
 import com.friday.node.data.remote.VoiceState
 import com.friday.node.service.FRIDAYForegroundService
+import com.friday.node.utils.BatteryOptimizer
 import com.friday.node.utils.LocalFallbackEngine
 import com.friday.node.config.OnboardingConfigManager
 import com.friday.node.data.remote.OnboardingService
@@ -96,6 +99,9 @@ data class TimelineEvent(
 )
 
 class MainActivity : ComponentActivity() {
+    // UI state lives in the ViewModel so it survives rotation and other configuration changes
+    private val vm: MainViewModel by viewModels()
+
 
     private val TAG = "FRIDAY_MainActivity"
     private lateinit var voiceAssistantManager: VoiceAssistantManager
@@ -105,75 +111,75 @@ class MainActivity : ComponentActivity() {
     }
 
     // ── Compose State ────────────────────────────────────────────────────────────
-    private var showProactiveOverlay = mutableStateOf(false)
-    private var assistantState = mutableStateOf(VoiceState.IDLE)
-    private var transcriptText = mutableStateOf("")
-    private var assistantResponse = mutableStateOf("")
-    private var errorMessage = mutableStateOf("")
-    private var connectionStatus = mutableStateOf("Searching for Hub...")
-    private var isConnected = mutableStateOf(false)
-    private var stressScore = mutableStateOf(0)
-    private var appSwitchesCount = mutableStateOf(0)
-    private var averageTypingCadenceMs = mutableStateOf(0L)
-    private var notificationsCount = mutableStateOf(0)
-    private var bufferedEventsCount = mutableStateOf(0)
-    private var recentApp = mutableStateOf("None")
-    private var lastNotification = mutableStateOf("No notifications yet")
-    private var wellbeingPrompt = mutableStateOf("FRIDAY ready. Baseline tracking active.")
-    private var lastPromptUpdateTimeMs = 0L
-    private var isGhostMode = mutableStateOf(false)
-    private var activeActionCard = mutableStateOf<JSONObject?>(null)
-    private var isMemoryMomentDismissed = mutableStateOf(false)
+    private val showProactiveOverlay get() = vm.showProactiveOverlay
+    private val assistantState get() = vm.assistantState
+    private val transcriptText get() = vm.transcriptText
+    private val assistantResponse get() = vm.assistantResponse
+    private val errorMessage get() = vm.errorMessage
+    private val connectionStatus get() = vm.connectionStatus
+    private val isConnected get() = vm.isConnected
+    private val stressScore get() = vm.stressScore
+    private val appSwitchesCount get() = vm.appSwitchesCount
+    private val averageTypingCadenceMs get() = vm.averageTypingCadenceMs
+    private val notificationsCount get() = vm.notificationsCount
+    private val bufferedEventsCount get() = vm.bufferedEventsCount
+    private val recentApp get() = vm.recentApp
+    private val lastNotification get() = vm.lastNotification
+    private val wellbeingPrompt get() = vm.wellbeingPrompt
+    private var lastPromptUpdateTimeMs
+        get() = vm.lastPromptUpdateTimeMs
+        set(value) { vm.lastPromptUpdateTimeMs = value }
+    private val isGhostMode get() = vm.isGhostMode
+    private val activeActionCard get() = vm.activeActionCard
+    private val isMemoryMomentDismissed get() = vm.isMemoryMomentDismissed
 
     // ── User Profile ─────────────────────────────────────────────────────────────
-    private var userName = mutableStateOf("")
-    private var userRole = mutableStateOf("")
-    private var productivityPercentage = mutableStateOf("Learning...")
-    private var peakFocusTime = mutableStateOf("Learning...")
-    private var stressSpikeTime = mutableStateOf("None")
-    private var focusPercentage = mutableStateOf("Learning...")
-    private var focusImprovementPercent = mutableStateOf("0%")
-    private var confidencePercentage = mutableStateOf("Learning...")
-    private var memoryMatchPercentage = mutableStateOf("Learning...")
+    private val userName get() = vm.userName
+    private val userRole get() = vm.userRole
+    private val productivityPercentage get() = vm.productivityPercentage
+    private val peakFocusTime get() = vm.peakFocusTime
+    private val stressSpikeTime get() = vm.stressSpikeTime
+    private val focusPercentage get() = vm.focusPercentage
+    private val focusImprovementPercent get() = vm.focusImprovementPercent
+    private val confidencePercentage get() = vm.confidencePercentage
+    private val memoryMatchPercentage get() = vm.memoryMatchPercentage
 
     // ── Telemetry ────────────────────────────────────────────────────────────────
-    private var sessionStartTimeMs = System.currentTimeMillis()
-    private var focusTimeDisplay = mutableStateOf("0s")
-    private var locationState = mutableStateOf("home")
-    private var isLaptopConnected = mutableStateOf(false)
-    private var attentionTasks = mutableStateListOf<JSONObject>()
-    private val timelineEvents = mutableStateListOf<TimelineEvent>()
-    private val activityIntensities = mutableStateListOf<Float>().apply { repeat(16) { add(0.02f) } }
-    private val recentLaptopSites = mutableStateListOf<Triple<String, String, String>>()
-    private var lastDeviceSwitchSite = mutableStateOf<String?>(null)
-    private var activeTaskName = mutableStateOf("")
-    private val activeTaskSteps = mutableStateListOf<Pair<String, String>>()
+    private var sessionStartTimeMs
+        get() = vm.sessionStartTimeMs
+        set(value) { vm.sessionStartTimeMs = value }
+    private val focusTimeDisplay get() = vm.focusTimeDisplay
+    private val locationState get() = vm.locationState
+    private val isLaptopConnected get() = vm.isLaptopConnected
+    private val attentionTasks get() = vm.attentionTasks
+    private val timelineEvents get() = vm.timelineEvents
+    private val activityIntensities get() = vm.activityIntensities
+    private val recentLaptopSites get() = vm.recentLaptopSites
+    private val lastDeviceSwitchSite get() = vm.lastDeviceSwitchSite
+    private val activeTaskName get() = vm.activeTaskName
+    private val activeTaskSteps get() = vm.activeTaskSteps
 
     // ── Settings State ───────────────────────────────────────────────────────────
-    private var hubIp = mutableStateOf("")
-    private var hubPort = mutableStateOf("8000")
-    private var isFocusModeActive = mutableStateOf(false)
-    private var isReduceInterruptActive = mutableStateOf(false)
-    private val localMemories = mutableStateListOf(
-        "User prefers working in dark mode on mobile and desktop.",
-        "Typically starts evening wind-down around 9:30 PM.",
-        "Likes to focus on coding during morning hours (9 AM - 12 PM).",
-        "Prefers minimal notifications during high-focus sessions.",
-        "VS Code is the primary development workspace."
-    )
-    private val localDevices = mutableStateListOf("Galaxy S26" to "ACTIVE", "Work Laptop" to "ACTIVE")
+    private val hubIp get() = vm.hubIp
+    private val pairingPin get() = vm.pairingPin
+    private val pairingStatus get() = vm.pairingStatus
+    private val hubPort get() = vm.hubPort
+    private val isFocusModeActive get() = vm.isFocusModeActive
+    private val isReduceInterruptActive get() = vm.isReduceInterruptActive
+    private val localMemories get() = vm.localMemories
+    private val localDevices get() = vm.localDevices
 
     // ── Dialog Flags ─────────────────────────────────────────────────────────────
-    private var showMemoriesDialog = mutableStateOf(false)
-    private var showDevicesDialog = mutableStateOf(false)
-    private var showExplainStressDialog = mutableStateOf(false)
-    private var showClearMemoriesConfirmDialog = mutableStateOf(false)
-    private var showDisconnectDevicesConfirmDialog = mutableStateOf(false)
+    private val showMemoriesDialog get() = vm.showMemoriesDialog
+    private val showDevicesDialog get() = vm.showDevicesDialog
+    private val showExplainStressDialog get() = vm.showExplainStressDialog
+    private val showClearMemoriesConfirmDialog get() = vm.showClearMemoriesConfirmDialog
+    private val showDisconnectDevicesConfirmDialog get() = vm.showDisconnectDevicesConfirmDialog
 
     // ── Permission State ─────────────────────────────────────────────────────────
-    private var isAccessibilityGranted = mutableStateOf(false)
-    private var isNotificationAccessGranted = mutableStateOf(false)
-    private var isPostNotificationGranted = mutableStateOf(false)
+    private val isAccessibilityGranted get() = vm.isAccessibilityGranted
+    private val isNotificationAccessGranted get() = vm.isNotificationAccessGranted
+    private val isPostNotificationGranted get() = vm.isPostNotificationGranted
 
     // ── Broadcast Receiver ───────────────────────────────────────────────────────
     private val telemetryReceiver = object : BroadcastReceiver() {
@@ -181,18 +187,18 @@ class MainActivity : ComponentActivity() {
             val sdf = SimpleDateFormat("h:mm a", Locale.getDefault())
             val timeStr = sdf.format(Date())
             when (intent?.action) {
-                "com.friday.node.APP_SWITCH_DETECTED" -> {
+                AppEvents.APP_SWITCH_DETECTED -> {
                     val pkg = intent.getStringExtra("package_name") ?: "Unknown"
                     recentApp.value = pkg
                     appSwitchesCount.value += 1
                     recalculateLocalStress()
                     timelineEvents.add(0, TimelineEvent("App Shift", "Opened $pkg", timeStr, "app"))
                 }
-                "com.friday.node.TYPING_CADENCE_DETECTED" -> {
+                AppEvents.TYPING_CADENCE_DETECTED -> {
                     averageTypingCadenceMs.value = intent.getLongExtra("average_delay_ms", 0L)
                     recalculateLocalStress()
                 }
-                "com.friday.node.NOTIFICATION_INTERCEPTED" -> {
+                AppEvents.NOTIFICATION_INTERCEPTED -> {
                     val pkg = intent.getStringExtra("package_name") ?: ""
                     val title = intent.getStringExtra("title") ?: ""
                     val content = intent.getStringExtra("content") ?: ""
@@ -211,20 +217,20 @@ class MainActivity : ComponentActivity() {
                         put("timestamp", timestamp)
                     })
                 }
-                "com.friday.node.BATTERY_MODE_CHANGED" -> {
+                AppEvents.BATTERY_MODE_CHANGED -> {
                     isGhostMode.value = (intent.getStringExtra("current_mode") ?: "ACTIVE") == "GHOST"
                 }
-                "com.friday.node.CONNECTION_STATE_CHANGED" -> {
+                AppEvents.CONNECTION_STATE_CHANGED -> {
                     val connected = intent.getBooleanExtra("is_connected", false)
                     isConnected.value = connected
                     connectionStatus.value = if (connected) "Connected to Hub" else "Hub Offline (Caching)"
                 }
-                "com.friday.node.LOCATION_CHANGED" -> {
+                AppEvents.LOCATION_CHANGED -> {
                     val loc = intent.getStringExtra("location") ?: "home"
                     locationState.value = loc
                     timelineEvents.add(0, TimelineEvent("Location Shift", "Moved to ${loc.uppercase(Locale.getDefault())}", timeStr, "location"))
                 }
-                "com.friday.node.ACTION_RECEIVED" -> {
+                AppEvents.ACTION_RECEIVED -> {
                     val payload = intent.getStringExtra("action_payload") ?: ""
                     try {
                         val json = JSONObject(payload)
@@ -267,11 +273,16 @@ class MainActivity : ComponentActivity() {
                                 val message = json.optString("message", "")
                                 if (message.isNotEmpty()) {
                                     wellbeingPrompt.value = message
-                                    if (attentionTasks.none { it.optString("action_id") == json.optString("action_id") }) attentionTasks.add(json)
-                                    val agent = json.optString("agent", "Orchestrator")
-                                    val eventType = if (type == "FRIDAY_CARD") "suggestion" else "continuity"
-                                    val eventTitle = if (type == "FRIDAY_CARD") "FRIDAY Action" else "Continuity Shift"
-                                    timelineEvents.add(0, TimelineEvent(eventTitle, "[$agent Agent] $message", timeStr, eventType))
+                                    val existing = attentionTasks.indexOfFirst { it.optString("action_id") == json.optString("action_id") }
+                                    if (existing >= 0) {
+                                        attentionTasks[existing] = json // reworded version of a card already shown
+                                    } else {
+                                        attentionTasks.add(json)
+                                        val agent = json.optString("agent", "Orchestrator")
+                                        val eventType = if (type == "FRIDAY_CARD") "suggestion" else "continuity"
+                                        val eventTitle = if (type == "FRIDAY_CARD") "FRIDAY Action" else "Continuity Shift"
+                                        timelineEvents.add(0, TimelineEvent(eventTitle, "[$agent Agent] $message", timeStr, eventType))
+                                    }
                                 }
                             }
                             "LAPTOP_STATUS" -> { /* handled above via laptop_active */ }
@@ -299,10 +310,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        refreshPairingStatus()
 
         WebSocketManager.getInstance().init(this)
         voiceAssistantManager = VoiceAssistantManager(this).apply {
             onStateChanged = { assistantState.value = it }
+            onPartialResponse = { assistantResponse.value = it }
             onResultReceived = { transcript, response ->
                 transcriptText.value = transcript
                 assistantResponse.value = response
@@ -322,6 +335,9 @@ class MainActivity : ComponentActivity() {
         if (isOnboardingComplete && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
         }
+        // Evaluate battery mode at launch
+        BatteryOptimizer.evaluateSystemState(this)
+
         if (isOnboardingComplete) {
             startFridayServices()
             checkPermissionsState()
@@ -343,16 +359,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val filter = IntentFilter().apply {
-            addAction("com.friday.node.APP_SWITCH_DETECTED")
-            addAction("com.friday.node.TYPING_CADENCE_DETECTED")
-            addAction("com.friday.node.NOTIFICATION_INTERCEPTED")
-            addAction("com.friday.node.BATTERY_MODE_CHANGED")
-            addAction("com.friday.node.CONNECTION_STATE_CHANGED")
-            addAction("com.friday.node.ACTION_RECEIVED")
-            addAction("com.friday.node.LOCATION_CHANGED")
-        }
-        registerReceiver(telemetryReceiver, filter, RECEIVER_EXPORTED)
+        // In-process events (ends with the Activity's lifecycle)
+        AppEvents.subscribe(lifecycleScope, setOf(
+            AppEvents.APP_SWITCH_DETECTED, AppEvents.TYPING_CADENCE_DETECTED, AppEvents.NOTIFICATION_INTERCEPTED,
+            AppEvents.BATTERY_MODE_CHANGED, AppEvents.CONNECTION_STATE_CHANGED, AppEvents.ACTION_RECEIVED,
+            AppEvents.LOCATION_CHANGED
+        )) { telemetryReceiver.onReceive(this, it) }
 
         setContent {
             val showOnboarding = remember { mutableStateOf(!isOnboardingComplete) }
@@ -368,6 +380,10 @@ class MainActivity : ComponentActivity() {
                         startFridayServices(fromOnboarding = true)
                         checkPermissionsState()
                         recalculateLocalStress()
+                        // Initialize ONNX fallback engine after onboarding
+                        CoroutineScope(Dispatchers.IO).launch {
+                            LocalFallbackEngine.initializeEngine(this@MainActivity)
+                        }
                     })
                 } else {
                     MainContainer()
@@ -391,7 +407,6 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         try { voiceAssistantManager.cancel() } catch (_: Exception) {}
-        try { unregisterReceiver(telemetryReceiver) } catch (e: Exception) { Log.e(TAG, "Unregister failed: ${e.message}") }
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -483,12 +498,44 @@ class MainActivity : ComponentActivity() {
         configManager.setModuleEnabled("Location & Environment", locGranted)
     }
 
+    // ── Pairing ──
+    private fun refreshPairingStatus() {
+        pairingStatus.value = com.friday.node.data.remote.PairingManager.current(this)
+            ?.let { "Paired with ${it.hubWsUrl.removePrefix("ws://").substringBefore("/")} (${it.deviceId})." }
+            ?: "Not paired yet. On the hub open http://<hub>:8000/pair."
+    }
+
+    private fun finishPairing(hubHttpUrl: String, pin: String, fingerprint: String?) {
+        pairingStatus.value = "Pairing…"
+        lifecycleScope.launch {
+            com.friday.node.data.remote.PairingManager.pair(this@MainActivity, hubHttpUrl, pin, fingerprint)
+                .onSuccess { paired ->
+                    pairingPin.value = ""
+                    refreshPairingStatus()
+                    WebSocketManager.getInstance().connect(paired.hubWsUrl)
+                }
+                .onFailure { e -> pairingStatus.value = "Pairing failed: ${e.message}" }
+        }
+    }
+
+    private fun startQrPairing() {
+        val options = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE).build()
+        com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this, options).startScan()
+            .addOnSuccessListener { code ->
+                val qr = com.friday.node.data.remote.PairingCrypto.parseQr(code.rawValue ?: "")
+                if (qr == null) pairingStatus.value = "That isn't a FRIDAY pairing code."
+                else finishPairing(qr.hubHttpUrl, qr.pin, qr.fingerprint) // fingerprint pins the hub's key
+            }
+            .addOnFailureListener { e -> pairingStatus.value = "Scan failed: ${e.message}" }
+    }
+
+    private fun pairWithPin() =
+        finishPairing("http://${hubIp.value.trim()}:${hubPort.value.trim()}", pairingPin.value, null)
+
     private fun recalculateLocalStress() {
-        val result = LocalFallbackEngine.evaluateOfflineContext(
-            appSwitchesCount = appSwitchesCount.value,
-            averageTypingCadenceMs = averageTypingCadenceMs.value,
-            notificationsPerMin = notificationsCount.value
-        )
+        // Same score the service sends to the hub (one stress score everywhere)
+        val result = LocalFallbackEngine.describeStress(com.friday.node.data.remote.ContextObjectBuilder.latestStressScore)
         stressScore.value = result.stressScore
         val now = System.currentTimeMillis()
         if ((now - lastPromptUpdateTimeMs >= 60_000L || wellbeingPrompt.value.startsWith("FRIDAY ready"))
@@ -1405,6 +1452,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Pairing: one-time QR or PIN from http://<hub>:8000/pair gives this phone its own key
+            item {
+                Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(24.dp))) {
+                    Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("PAIR WITH HUB", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(pairingStatus.value, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Button(onClick = { startQrPairing() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text("Scan pairing QR", color = MaterialTheme.colorScheme.surface) }
+                        OutlinedTextField(value = pairingPin.value, onValueChange = { v -> pairingPin.value = v.filter { it.isDigit() }.take(6) }, label = { Text("6-digit PIN (uses Hub IP above)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = MaterialTheme.colorScheme.onSurface, unfocusedTextColor = MaterialTheme.colorScheme.onSurface, focusedBorderColor = MaterialTheme.colorScheme.onSurface, unfocusedBorderColor = Color.LightGray), modifier = Modifier.fillMaxWidth())
+                        Button(onClick = { pairWithPin() }, enabled = pairingPin.value.length == 6 && hubIp.value.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f), RoundedCornerShape(12.dp))) { Text("Pair with PIN", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+
             // Assistance style
             item {
                 Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(24.dp))) {
@@ -1709,7 +1769,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Spacer(Modifier.height(16.dp))
-                Text(when (assistantState) { VoiceState.IDLE -> "Tap to start recording."; VoiceState.RECORDING -> "Tap again when done."; VoiceState.TRANSCRIBING -> "Analyzing via whisper.cpp..."; VoiceState.RESPONDING -> "Ready for next query."; VoiceState.ERROR -> "Tap to try again." }, fontSize = 13.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                Text(when (assistantState) { VoiceState.IDLE -> "Tap to start recording."; VoiceState.RECORDING -> "Tap again when done."; VoiceState.TRANSCRIBING -> "Thinking..."; VoiceState.RESPONDING -> "Ready for next query."; VoiceState.ERROR -> "Tap to try again." }, fontSize = 13.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(40.dp))
 
                 when (assistantState) {

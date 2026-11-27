@@ -51,11 +51,11 @@ class FRIDAYAccessibilityService : AccessibilityService() {
                     WebSocketManager.getInstance().sendEvent(contextPacket.toString())
 
                     // Local broadcast for UI update
-                    val localIntent = android.content.Intent("com.friday.node.APP_SWITCH_DETECTED").apply {
+                    val localIntent = android.content.Intent(com.friday.node.AppEvents.APP_SWITCH_DETECTED).apply {
                         putExtra("package_name", currentPackage)
                         putExtra("timestamp", System.currentTimeMillis())
                     }
-                    sendBroadcast(localIntent)
+                    com.friday.node.AppEvents.post(localIntent)
 
                     trackBrowserOrYoutubeActivity(currentPackage)
                 }
@@ -89,11 +89,11 @@ class FRIDAYAccessibilityService : AccessibilityService() {
                     WebSocketManager.getInstance().sendEvent(cadencePacket.toString())
 
                     // Local broadcast for UI update
-                    val localIntent = android.content.Intent("com.friday.node.TYPING_CADENCE_DETECTED").apply {
+                    val localIntent = android.content.Intent(com.friday.node.AppEvents.TYPING_CADENCE_DETECTED).apply {
                         putExtra("average_delay_ms", averageCadenceMs)
                         putExtra("timestamp", currentTimestamp)
                     }
-                    sendBroadcast(localIntent)
+                    com.friday.node.AppEvents.post(localIntent)
 
                     // Reset interval variables
                     keyCount = 0
@@ -125,7 +125,7 @@ class FRIDAYAccessibilityService : AccessibilityService() {
                     lastRecordedVideoId = null
                     lastRecordedMediaTitle = null
                     Log.d(TAG, "Left active page/media. Triggering immediate push.")
-                    sendBroadcast(android.content.Intent("com.friday.node.TRIGGER_CONTEXT_PUSH"))
+                    com.friday.node.AppEvents.post(android.content.Intent(com.friday.node.AppEvents.TRIGGER_CONTEXT_PUSH))
                 }
                 return
             }
@@ -149,7 +149,7 @@ class FRIDAYAccessibilityService : AccessibilityService() {
                     if (changed) {
                         lastRecordedUrl = finalUrl
                         Log.d(TAG, "Extracted browser URL changed: $finalUrl ($title)")
-                        sendBroadcast(android.content.Intent("com.friday.node.TRIGGER_CONTEXT_PUSH"))
+                        com.friday.node.AppEvents.post(android.content.Intent(com.friday.node.AppEvents.TRIGGER_CONTEXT_PUSH))
                     }
                     
                     // Parse YouTube details if url is a YouTube link
@@ -178,7 +178,7 @@ class FRIDAYAccessibilityService : AccessibilityService() {
                             if (mediaChanged) {
                                 lastRecordedVideoId = videoId
                                 Log.d(TAG, "Extracted YouTube media changed: videoId=$videoId")
-                                sendBroadcast(android.content.Intent("com.friday.node.TRIGGER_CONTEXT_PUSH"))
+                                com.friday.node.AppEvents.post(android.content.Intent(com.friday.node.AppEvents.TRIGGER_CONTEXT_PUSH))
                             }
                         }
                     } else {
@@ -186,7 +186,7 @@ class FRIDAYAccessibilityService : AccessibilityService() {
                         ContextObjectBuilder.activeMedia = null
                         if (mediaWasActive) {
                             lastRecordedVideoId = null
-                            sendBroadcast(android.content.Intent("com.friday.node.TRIGGER_CONTEXT_PUSH"))
+                            com.friday.node.AppEvents.post(android.content.Intent(com.friday.node.AppEvents.TRIGGER_CONTEXT_PUSH))
                         }
                     }
                 }
@@ -218,7 +218,7 @@ class FRIDAYAccessibilityService : AccessibilityService() {
                     if (mediaChanged || pageChanged) {
                         lastRecordedMediaTitle = title
                         Log.d(TAG, "Extracted YouTube App title changed: $title")
-                        sendBroadcast(android.content.Intent("com.friday.node.TRIGGER_CONTEXT_PUSH"))
+                        com.friday.node.AppEvents.post(android.content.Intent(com.friday.node.AppEvents.TRIGGER_CONTEXT_PUSH))
                     }
                 }
             }

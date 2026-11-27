@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FRIDAY · Study Console</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1b1b1f; --muted:#6b6b76; --line:#e3e1dc;
+          --go:#0b7a4b; --warn:#b3261e; --accent:#4b3fd1; --font: system-ui, sans-serif; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141417; --card:#1e1e23; --ink:#ececf1; --muted:#9a9aa6; --line:#2e2e36;
+            --go:#3ecf8e; --warn:#ff6b60; --accent:#9d95ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 var(--font); }
+  main { max-width:1100px; margin:0 auto; padding:24px; display:grid; gap:16px;
+         grid-template-columns: 1fr 1fr; }
+  h1 { grid-column:1/-1; margin:0; font-size:20px; }
+  h1 small { color:var(--muted); font-weight:400; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  section.wide { grid-column:1/-1; }
+  h2 { margin:0 0 12px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  label { display:block; font-size:13px; color:var(--muted); margin:8px 0 4px; }
+  input, select { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px;
+                  background:var(--bg); color:var(--ink); font:inherit; }
+  .seg { display:flex; gap:6px; }
+  .seg button { flex:1; }
+  button { font:inherit; padding:10px 12px; border-radius:8px; border:1px solid var(--line);
+           background:var(--bg); color:var(--ink); cursor:pointer; }
+  button[aria-pressed="true"] { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .big { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:12px; }
+  .big button { padding:18px 8px; font-size:16px; font-weight:600; }
+  #btn-done { background:var(--go); color:#fff; border-color:var(--go); }
+  #btn-fail { background:var(--warn); color:#fff; border-color:var(--warn); }
+  kbd { font:11px ui-monospace, monospace; opacity:.75; display:block; font-weight:400; }
+  .live { display:flex; gap:24px; margin-top:12px; font-variant-numeric:tabular-nums; }
+  .live div { font-size:28px; font-weight:700; }
+  .live span { display:block; font-size:12px; color:var(--muted); font-weight:400; }
+  .rate { display:flex; gap:6px; }
+  .rate button { flex:1; padding:8px 0; }
+  table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; }
+  .ok { color:var(--go); font-weight:600; } .no { color:var(--warn); font-weight:600; }
+  #log { max-height:260px; overflow:auto; }
+  .row { display:flex; gap:8px; align-items:center; justify-content:space-between; }
+  #status { min-height:20px; font-size:13px; color:var(--muted); }
+  #status.err { color:var(--warn); }
+  a { color:var(--accent); }
+  @media (max-width: 800px) { main { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>FRIDAY study console <small>· moderated test: baseline vs FRIDAY</small></h1>
+
+  <section>
+    <h2>Session</h2>
+    <label for="pid">Participant ID</label>
+    <input id="pid" placeholder="e.g. P01" autocomplete="off" pattern="[A-Za-z0-9_-]{1,32}">
+    <label id="cond-label">Condition</label>
+    <div class="seg" role="group" aria-labelledby="cond-label">
+      <button type="button" data-cond="baseline" aria-pressed="true">Baseline (no FRIDAY)</button>
+      <button type="button" data-cond="friday" aria-pressed="false">With FRIDAY</button>
+    </div>
+    <label for="task">Task</label>
+    <select id="task"></select>
+    <p id="task-desc" style="color:var(--muted);font-size:13px;margin:6px 0 0"></p>
+  </section>
+
+  <section>
+    <h2>Ratings (this condition)</h2>
+    <label id="pre-l">Stress before tasks (1 calm – 5 very stressed)</label>
+    <div class="rate" data-event="stress_pre" role="group" aria-labelledby="pre-l"></div>
+    <label id="post-l">Stress after tasks</label>
+    <div class="rate" data-event="stress_post" role="group" aria-labelledby="post-l"></div>
+    <label id="sat-l">Satisfaction (1 – 5) · ask in the FRIDAY condition</label>
+    <div class="rate" data-event="satisfaction" role="group" aria-labelledby="sat-l"></div>
+    <label id="wtp-l">Would pay for FRIDAY?</label>
+    <div class="rate" data-event="wtp" role="group" aria-labelledby="wtp-l">
+      <button type="button" data-value="1">Yes</button><button type="button" data-value="0">No</button>
+    </div>
+  </section>
+
+  <section class="wide">
+    <h2>Task attempt</h2>
+    <div class="live" aria-live="polite">
+      <div id="timer">0.0s<span>elapsed</span></div>
+      <div id="steps">0<span>steps</span></div>
+    </div>
+    <div class="big">
+      <button type="button" id="btn-start">Start<kbd>S</kbd></button>
+      <button type="button" id="btn-step" disabled>Step<kbd>Space</kbd></button>
+      <button type="button" id="btn-done" disabled>Done<kbd>D</kbd></button>
+      <button type="button" id="btn-fail" disabled>Fail<kbd>F</kbd></button>
+    </div>
+    <p style="color:var(--muted);font-size:13px">Press <b>Step</b> for every action the participant takes: a tap, click, app switch or typed search. Times come from the server clock.</p>
+    <div id="status" role="status"></div>
+  </section>
+
+  <section class="wide">
+    <div class="row"><h2>KPIs vs targets</h2>
+      <span><button type="button" id="refresh">Refresh</button> <a href="/api/study/export.csv">Export raw CSV</a> · <a href="/api/study/kpis" target="_blank">KPI JSON</a></span></div>
+    <table><thead><tr><th>KPI</th><th>Result</th><th>Target</th><th></th></tr></thead><tbody id="kpis"></tbody></table>
+    <h2 style="margin-top:16px">Per task (median of completed attempts)</h2>
+    <table><thead><tr><th>Task</th><th>Baseline time</th><th>FRIDAY time</th><th>Time saved</th><th>Baseline steps</th><th>FRIDAY steps</th><th>Steps saved</th></tr></thead><tbody id="per-task"></tbody></table>
+    <p id="support" style="color:var(--muted);font-size:13px"></p>
+  </section>
+
+  <section class="wide">
+    <h2>Event log</h2>
+    <div id="log"><table><thead><tr><th>Time</th><th>Participant</th><th>Condition</th><th>Task</th><th>Event</th><th>Value</th><th></th></tr></thead><tbody id="events"></tbody></table></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let tasks = {}, condition = "baseline", running = null, tick = null;
+
+function setStatus(msg, err = false) { $("status").textContent = msg; $("status").className = err ? "err" : ""; }
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.detail || r.statusText);
+  return body;
+}
+
+async function send(event, value = null) {
+  const pid = $("pid").value.trim();
+  if (!/^[A-Za-z0-9_-]{1,32}$/.test(pid)) { setStatus("Enter a participant ID first (letters, digits, _ or -).", true); $("pid").focus(); return null; }
+  try {
+    const ev = await api("/api/study/event", { method: "POST",
+      body: JSON.stringify({ participant_id: pid, condition, task: $("task").value, event, value }) });
+    setStatus(`Logged ${event}${value !== null ? " = " + value : ""} for ${pid} (${condition}).`);
+    loadEvents(); loadKpis();
+    return ev;
+  } catch (e) { setStatus(e.message, true); return null; }
+}
+
+function setRunning(on) {
+  $("btn-start").disabled = on;
+  ["btn-step", "btn-done", "btn-fail"].forEach(id => $(id).disabled = !on);
+  ["pid", "task"].forEach(id => $(id).disabled = on);
+  document.querySelectorAll("[data-cond]").forEach(b => b.disabled = on);
+}
+
+async function start() {
+  const ev = await send("start"); if (!ev) return;
+  running = { t0: performance.now(), steps: 0 }; setRunning(true);
+  tick = setInterval(() => { $("timer").firstChild.nodeValue = ((performance.now() - running.t0) / 1000).toFixed(1) + "s"; }, 100);
+  $("steps").firstChild.nodeValue = "0";
+}
+async function step() {
+  if (!running) return;
+  if (await send("step")) { running.steps++; $("steps").firstChild.nodeValue = String(running.steps); }
+}
+async function finish(kind) {
+  if (!running) return;
+  if (await send(kind)) { clearInterval(tick); running = null; setRunning(false); }
+}
+
+$("btn-start").onclick = start; $("btn-step").onclick = step;
+$("btn-done").onclick = () => finish("done"); $("btn-fail").onclick = () => finish("fail");
+document.addEventListener("keydown", (e) => {
+  if (["INPUT", "SELECT"].includes(e.target.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (k === "s" && !running) { e.preventDefault(); start(); }
+  else if (k === " " && running) { e.preventDefault(); step(); }
+  else if (k === "d" && running) { e.preventDefault(); finish("done"); }
+  else if (k === "f" && running) { e.preventDefault(); finish("fail"); }
+});
+
+document.querySelectorAll("[data-cond]").forEach(b => b.onclick = () => {
+  condition = b.dataset.cond;
+  document.querySelectorAll("[data-cond]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+});
+
+document.querySelectorAll(".rate").forEach(group => {
+  if (!group.children.length) for (let i = 1; i <= 5; i++) {
+    const b = document.createElement("button"); b.type = "button"; b.dataset.value = i; b.textContent = i; group.appendChild(b);
+  }
+  group.querySelectorAll("button").forEach(b => b.onclick = () => send(group.dataset.event, Number(b.dataset.value)));
+});
+
+function cell(tr, text, cls) { const td = tr.insertCell(); td.textContent = text; if (cls) td.className = cls; return td; }
+const fmt = (v, unit = "") => v === null || v === undefined ? "—" : `${v}${unit}`;
+
+async function loadKpis() {
+  try {
+    const k = await api("/api/study/kpis");
+    const names = { effort_reduction_pct: ["Effort reduction (time)", "%"], task_completion_pct: ["Task completion (FRIDAY)", "%"],
+      ai_autonomy_pct: ["AI suggestion relevance", "%"], satisfaction_mean: ["Satisfaction", "/5"], willingness_to_pay_pct: ["Willingness to pay", "%"] };
+    const tb = $("kpis"); tb.replaceChildren();
+    for (const [key, [label, unit]] of Object.entries(names)) {
+      const tr = tb.insertRow(); cell(tr, label); cell(tr, fmt(k.kpis[key], unit)); cell(tr, "≥ " + k.targets[key] + unit);
+      const v = k.kpis[key]; cell(tr, v === null ? "no data" : (k.meets_target[key] ? "✓ met" : "✗ below"), v === null ? "" : (k.meets_target[key] ? "ok" : "no"));
+    }
+    const pt = $("per-task"); pt.replaceChildren();
+    for (const [task, r] of Object.entries(k.per_task)) {
+      const tr = pt.insertRow(); cell(tr, task);
+      cell(tr, fmt(r.baseline.median_seconds, "s")); cell(tr, fmt(r.friday.median_seconds, "s")); cell(tr, fmt(r.time_reduction_pct, "%"));
+      cell(tr, fmt(r.baseline.median_steps)); cell(tr, fmt(r.friday.median_steps)); cell(tr, fmt(r.steps_reduction_pct, "%"));
+    }
+    const s = k.supporting;
+    $("support").textContent = `${k.participants} participants · step reduction ${fmt(s.step_reduction_pct, "%")} · baseline completion ${fmt(s.baseline_task_completion_pct, "%")} · ` +
+      `stress change baseline ${fmt(s.stress_change_baseline)} vs FRIDAY ${fmt(s.stress_change_friday)} (negative = calmer) · ` +
+      `score vs self-report ${s.stress_validity ? "ρ=" + s.stress_validity.spearman + " (" + s.stress_validity.pairs + " pairs)" : "— (need 3+ ratings)"} · ` +
+      `card reactions ${JSON.stringify(s.card_reactions)}`;
+  } catch (e) { setStatus("KPI load failed: " + e.message, true); }
+}
+
+async function loadEvents() {
+  const { events } = await api("/api/study/events");
+  const tb = $("events"); tb.replaceChildren();
+  for (const e of events.slice(-60).reverse()) {
+    const tr = tb.insertRow();
+    cell(tr, new Date(e.ts * 1000).toLocaleTimeString()); cell(tr, e.participant_id); cell(tr, e.condition);
+    cell(tr, e.task); cell(tr, e.event); cell(tr, fmt(e.value));
+    const undo = document.createElement("button"); undo.type = "button"; undo.textContent = "Undo";
+    undo.setAttribute("aria-label", `Delete ${e.event} event ${e.id}`);
+    undo.onclick = async () => { await api(`/api/study/event/${e.id}`, { method: "DELETE" }); loadEvents(); loadKpis(); };
+    tr.insertCell().appendChild(undo);
+  }
+}
+
+$("refresh").onclick = loadKpis;
+$("task").onchange = () => { $("task-desc").textContent = tasks[$("task").value] || ""; };
+
+(async () => {
+  try {
+    ({ tasks } = await api("/api/study/tasks"));
+    for (const [id] of Object.entries(tasks)) { const o = document.createElement("option"); o.value = id; o.textContent = id; $("task").appendChild(o); }
+    $("task").onchange(); loadEvents(); loadKpis();
+  } catch (e) { setStatus("Cannot reach the backend: " + e.message, true); }
+})();
+</script>
+</body>
+</html>

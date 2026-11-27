@@ -92,9 +92,36 @@ logs/
 *.sublime-workspace
 .vscode-remote/
 
-backend/whisper.cpp/build
+# graphify
+graphify-out/
+
+# Project root artifacts
+.venv/
+venv/
+env/
+node_modules/
+
+# Android
+.gradle/
+build/
+local.properties
+*.apk
+*.aar
+
+# Whisper
+backend/whisper.cpp/build/
 backend/data/audio/
 backend/data/datasets/
 backend/models/
 backend/quantized_models/
 backend/scripts/
+# Claude Code
+CLAUDE.md
+**/CLAUDE.md
+CLAUDE.local.md
+
+# Agent scratch (plans, ledgers)
+.superpowers/
+
+# Hub secrets and data (keys are created on first run, owner-only)
+src/backend/data/
